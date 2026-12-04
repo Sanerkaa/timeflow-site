@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f8f5fb">
+<title>Аккаунт — TimeFlow</title>
+<meta name="robots" content="noindex">
+<link rel="icon" type="image/png" href="assets/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Nunito:wght@600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/style.css">
+<!-- Страница по ссылкам из писем Firebase: подтверждение почты, сброс
+     пароля, отмена смены почты. Раньше ссылка вела на
+     timeflow1-6ff78.firebaseapp.com — адрес с названием проекта вместо
+     нашего сайта. Ссылку на эту страницу задаёт шаблон письма в
+     Firebase Console (Authentication → Templates → Customize action URL).
+
+     Firebase сам дописывает к ссылке mode, oobCode, apiKey и lang. -->
+<script>
+(function () {
+  var root = document.documentElement;
+  var pick = null;
+  try { pick = localStorage.getItem("tf-theme"); } catch (e) { pick = null; }
+  if (pick !== "light" && pick !== "dark") {
+    pick = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  }
+  root.dataset.theme = pick;
+  var bar = document.querySelector('meta[name="theme-color"]');
+  if (bar) bar.setAttribute("content", pick === "dark" ? "#131019" : "#f8f5fb");
+})();
+</script>
+<style>
+  .auth-form { display: grid; gap: 12px; max-width: 360px; margin: 26px auto 0; text-align: left; }
+  .auth-form label { font-weight: 600; font-size: .95rem; }
+  .auth-form input {
+    font: inherit; padding: 13px 16px; border-radius: 14px;
+    border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+  }
+  .auth-form input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .auth-form .btn { justify-self: center; margin-top: 6px; border: 0; cursor: pointer; }
+  .auth-error { color: #d9443b; font-weight: 600; }
+  .auth-spinner {
+    width: 44px; height: 44px; margin: 30px auto 0; border-radius: 50%;
+    border: 4px solid var(--line); border-top-color: var(--accent);
+    animation: auth-spin 0.9s linear infinite;
+  }
+  @keyframes auth-spin { to { transform: rotate(360deg); } }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="/"><img src="assets/mark.png" alt="">TimeFlow</a>
+  </div>
+</header>
+
+<div class="done">
+  <div class="narrow">
+    <img src="assets/icon-180.png" alt="">
+    <h1 id="title">Минутку…</h1>
+    <p class="lead" id="text">Проверяем ссылку из письма.</p>
+    <div class="auth-spinner" id="spinner" aria-hidden="true"></div>
+
+    <form class="auth-form" id="resetForm" hidden>
+      <label for="password">Новый пароль</label>
+      <input id="password" type="password" autocomplete="new-password" minlength="6" required>
+      <label for="password2">Ещё раз</label>
+      <input id="password2" type="password" autocomplete="new-password" minlength="6" required>
+      <p class="auth-error" id="formError" hidden></p>
+      <button class="btn btn-main" type="submit">Сохранить пароль</button>
+    </form>
+
+    <p style="margin-top:34px;font-size:.9rem;color:var(--muted)">
+      Если что-то пошло не так, напишите нам на
+      <a href="mailto:chuprinapolina212@gmail.com">chuprinapolina212@gmail.com</a>.
+    </p>
+  </div>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {
+  getAuth, applyActionCode, checkActionCode,
+  verifyPasswordResetCode, confirmPasswordReset,
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+
+const params = new URLSearchParams(location.search);
+const mode = params.get("mode");
+const code = params.get("oobCode");
+const apiKey = params.get("apiKey");
+
+const $ = (id) => document.getElementById(id);
+function show(title, text) {
+  $("title").textContent = title;
+  $("text").textContent = text;
+  $("spinner").hidden = true;
+}
+
+// Коды Firebase — в понятные слова
+function explain(error) {
+  switch (error && error.code) {
+    case "auth/expired-action-code":
+      return "Ссылка устарела. Запросите новое письмо в приложении.";
+    case "auth/invalid-action-code":
+      return "Ссылка уже использована или неверна. Если почта уже подтверждена, просто войдите в приложении.";
+    case "auth/user-disabled":
+      return "Этот аккаунт заблокирован.";
+    case "auth/weak-password":
+      return "Пароль слишком короткий: нужно хотя бы 6 символов.";
+    case "auth/network-request-failed":
+      return "Нет связи с сервером. Проверьте интернет и откройте ссылку ещё раз.";
+    default:
+      return "Не получилось. Попробуйте открыть ссылку ещё раз или запросите новое письмо.";
+  }
+}
+
+async function run() {
+  if (!mode || !code || !apiKey) {
+    show("Ссылка неполная", "Откройте ссылку из письма целиком: похоже, часть адреса потерялась.");
+    return;
+  }
+  const auth = getAuth(initializeApp({ apiKey }));
+  auth.languageCode = "ru";
+
+  try {
+    if (mode === "verifyEmail") {
+      await applyActionCode(auth, code);
+      show(
+        "Почта подтверждена",
+        "Вернитесь в TimeFlow и нажмите «Я подтвердил(а), войти» или войдите со своей почтой и паролем.",
+      );
+    } else if (mode === "resetPassword") {
+      const email = await verifyPasswordResetCode(auth, code);
+      show("Новый пароль", `Придумайте новый пароль для ${email}.`);
+      const form = $("resetForm");
+      form.hidden = false;
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const first = $("password").value;
+        const error = $("formError");
+        if (first !== $("password2").value) {
+          error.textContent = "Пароли не совпадают.";
+          error.hidden = false;
+          return;
+        }
+        error.hidden = true;
+        try {
+          await confirmPasswordReset(auth, code, first);
+          form.hidden = true;
+          show("Пароль изменён", "Теперь войдите в TimeFlow с новым паролем.");
+        } catch (e) {
+          error.textContent = explain(e);
+          error.hidden = false;
+        }
+      });
+    } else if (mode === "recoverEmail") {
+      const info = await checkActionCode(auth, code);
+      await applyActionCode(auth, code);
+      show(
+        "Почта возвращена",
+        `Адрес входа снова ${info.data.email}. Если почту меняли не вы, смените пароль в приложении.`,
+      );
+    } else {
+      show("Неизвестная ссылка", "Эта ссылка не похожа на письмо TimeFlow.");
+    }
+  } catch (e) {
+    show("Ссылка не сработала", explain(e));
+  }
+}
+
+run();
+</script>
+</body>
+</html>
