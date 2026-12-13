@@ -1393,5 +1393,13 @@
   onScroll();
   kick();
   addEventListener('scroll', soon, { passive: true });
-  addEventListener('resize', function () { fit(); soon(); });
+  // На телефоне высота окна меняется сама: при листании прячется и
+  // появляется адресная строка. Телефон от этого менял размер, а с ним
+  // сдвигалось всё, что ниже, и страницу дёргало вверх. Поэтому на узком
+  // экране размер пересчитывается только при смене ширины — повороте.
+  var fitWidth = innerWidth;
+  addEventListener('resize', function () {
+    if (!narrow.matches || innerWidth !== fitWidth) { fitWidth = innerWidth; fit(); }
+    soon();
+  });
 })();
