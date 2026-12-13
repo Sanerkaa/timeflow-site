@@ -244,8 +244,6 @@ p { margin: 0 0 1em; }
 .btn.store svg { width: 26px; height: 26px; flex: none; }
 .btn.store span { display: grid; font-size: 1.12rem; line-height: 1.1; }
 .btn.store small { font-size: .68rem; font-weight: 600; opacity: .8; letter-spacing: .02em; }
-.hero-more { margin-top: 16px; color: var(--muted); font-size: .95rem; }
-.hero-more a { color: var(--ink); font-weight: 600; }
 .store-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 22px; }
 .apk-note { margin-top: 14px; color: var(--muted); font-size: .92rem; }
 .apk-note a { color: var(--accent); font-weight: 600; }
@@ -275,9 +273,9 @@ p { margin: 0 0 1em; }
 
 .hero .wrap {
   display: grid;
-  grid-template-columns: 1.15fr .85fr;
-  gap: 56px;
-  align-items: center;
+  grid-template-columns: 1fr;
+  justify-items: center;
+  text-align: center;
 }
 
 .eyebrow {
@@ -295,7 +293,7 @@ p { margin: 0 0 1em; }
 
 .lead { font-size: 1.2rem; color: var(--muted); max-width: 30em; }
 
-.hero-actions { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 28px; }
+.hero-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; margin-top: 28px; }
 
 .hero-art { display: flex; justify-content: center; }
 
