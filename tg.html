@@ -118,7 +118,15 @@
   .tile .ico { font-size: 26px; line-height: 1; }
   .tile.filled { border-style: solid; border-color: transparent; background: var(--soft); color: var(--text); }
   .tile img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-  .tile audio { width: 100%; height: 36px; }
+  /* Свой плеер голосового: системный белый и в тёмной теме чужой, а у
+     записи webm он ещё и показывает длину 0:00 */
+  .player { display: flex; align-items: center; gap: 10px; width: 100%; padding-right: 26px; }
+  .play { width: 40px; height: 40px; flex: none; border-radius: 50%; border: 0; background: var(--accent);
+    color: #fff; cursor: pointer; display: grid; place-items: center; padding: 0; }
+  .play svg { width: 16px; height: 16px; }
+  .track { flex: 1; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
+  .fill { height: 100%; width: 0; background: var(--accent); }
+  .dur { font-size: 13px; color: var(--hint); font-variant-numeric: tabular-nums; }
   .tile input[type=file] { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
   .remove { position: absolute; top: 6px; right: 6px; width: 26px; height: 26px; border-radius: 50%; border: 0;
     background: rgba(0, 0, 0, .55); color: #fff; font-size: 15px; line-height: 26px; padding: 0; cursor: pointer; z-index: 2; }
@@ -449,18 +457,44 @@ async function shrink(file) {
   }
 }
 
-let recorder = null, recTimer = null;
+let recorder = null, recTimer = null, player = null;
+
+const clock = (sec) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, "0")}`;
+const PLAY = '<svg viewBox="0 0 16 16"><path fill="currentColor" d="M4 2.5v11l9-5.5z"/></svg>';
+const PAUSE = '<svg viewBox="0 0 16 16"><path fill="currentColor" d="M3.5 2h3v12h-3zM9.5 2h3v12h-3z"/></svg>';
+
+function stopPlayer() {
+  if (player) { player.pause(); URL.revokeObjectURL(player.src); player = null; }
+}
 
 function audioTile(message) {
   const tile = $("audio-tile");
   clearInterval(recTimer);
+  stopPlayer();
   tile.onclick = null;
   if (form.audio) {
     tile.className = "tile filled";
-    tile.innerHTML = `<span class="ico">🎙</span><audio controls preload="metadata"></audio>
+    tile.innerHTML = `<div class="player">
+        <button type="button" class="play" aria-label="Слушать">${PLAY}</button>
+        <div class="track"><div class="fill"></div></div>
+        <span class="dur">${form.audioSeconds ? clock(form.audioSeconds) : "–:––"}</span>
+      </div>
       <button type="button" class="remove" aria-label="Убрать голосовое">✕</button>`;
-    tile.querySelector("audio").src = URL.createObjectURL(form.audio);
-    tile.querySelector(".remove").onclick = () => { form.audio = null; audioTile(); };
+    const audio = player = new Audio(URL.createObjectURL(form.audio));
+    const button = tile.querySelector(".play"), fill = tile.querySelector(".fill"), dur = tile.querySelector(".dur");
+    // Длину записи знаем по таймеру; у выбранного файла берём из него самого
+    const length = () => form.audioSeconds || (isFinite(audio.duration) ? audio.duration : 0);
+    audio.onloadedmetadata = () => { if (!form.audioSeconds && length()) dur.textContent = clock(length()); };
+    audio.ontimeupdate = () => {
+      const total = length();
+      if (total) fill.style.width = Math.min(100, audio.currentTime / total * 100) + "%";
+      dur.textContent = clock(audio.paused ? total : audio.currentTime);
+    };
+    audio.onplay = () => { button.innerHTML = PAUSE; button.setAttribute("aria-label", "Пауза"); };
+    audio.onpause = () => { button.innerHTML = PLAY; button.setAttribute("aria-label", "Слушать"); };
+    audio.onended = () => { fill.style.width = "0"; dur.textContent = clock(length()); };
+    button.onclick = () => { if (audio.paused) audio.play().catch(() => {}); else audio.pause(); };
+    tile.querySelector(".remove").onclick = () => { form.audio = null; form.audioSeconds = 0; audioTile(); };
     return;
   }
   tile.className = "tile";
@@ -477,6 +511,7 @@ function audioTile(message) {
     if (!file) return;
     if (file.size > MAX_FILE) { $("form-error").textContent = "Аудио больше 2,5 МБ — выберите запись покороче."; return; }
     form.audio = file;
+    form.audioSeconds = 0;
     audioTile();
   };
 }
@@ -495,24 +530,26 @@ async function record() {
   const type = ["audio/mp4", "audio/webm;codecs=opus", "audio/ogg;codecs=opus"].find((t) => MediaRecorder.isTypeSupported(t));
   recorder = new MediaRecorder(stream, { ...(type ? { mimeType: type } : {}), audioBitsPerSecond: 32000 });
   const chunks = [];
+  let started = Date.now();
   recorder.ondataavailable = (event) => chunks.push(event.data);
   recorder.onstop = () => {
     stream.getTracks().forEach((track) => track.stop());
     const blob = new Blob(chunks, { type: recorder.mimeType || type || "audio/webm" });
     recorder = null;
     form.audio = blob.size ? blob : null;
+    form.audioSeconds = Math.max(1, Math.round((Date.now() - started) / 1000));
     audioTile();
   };
   recorder.start();
   haptic("tap");
-  const started = Date.now();
+  started = Date.now();
   tile.onclick = null;
   tile.className = "tile filled";
   tile.innerHTML = `<span class="rec">0:00</span><button type="button" class="stop">Готово</button>`;
   tile.querySelector(".stop").onclick = (event) => { event.stopPropagation(); recorder && recorder.stop(); };
   recTimer = setInterval(() => {
     const s = Math.floor((Date.now() - started) / 1000);
-    tile.querySelector(".rec").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+    tile.querySelector(".rec").textContent = clock(s);
     if (s >= 300 && recorder) recorder.stop(); // пять минут — хватит
   }, 250);
 }
@@ -570,6 +607,7 @@ function openForm() {
 function closeForm() {
   if (recorder) { recorder.onstop = null; recorder.stream.getTracks().forEach((t) => t.stop()); recorder = null; }
   clearInterval(recTimer);
+  stopPlayer();
   $("form-view").hidden = true; $("list-view").hidden = false;
   tg.MainButton.setText("Добавить задачу");
   tg.BackButton.hide();
